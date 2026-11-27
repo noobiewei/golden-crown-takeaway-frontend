@@ -71,6 +71,8 @@ export interface Order {
   orderToken: string | null;
   freeDrinkChoice: FreeDrinkChoice | null;
   createdAt: string;
+  // Pre-orders only: when the order is wanted (the shop's opening time).
+  scheduledFor: string | null;
   totalPrice: number;
   items: OrderItemLine[];
 }

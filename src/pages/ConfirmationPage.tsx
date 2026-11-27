@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams, Navigate, Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { getEstimatedWaitTime } from '../lib/estimatedWaitTime';
+import { formatTime } from '../lib/storeStatus';
 import { GOOGLE_REVIEW_URL } from '../lib/reviewLink';
 import { FREE_DRINK_LABELS, type Order } from '../types';
 
@@ -104,10 +105,19 @@ export default function ConfirmationPage() {
           ? `We'll deliver to: ${order.deliveryAddress}`
           : "We'll have it ready for pickup."}
       </p>
-      <p className="text-brand-ink/70 mb-6">
-        Estimated {order.orderType === 'DELIVERY' ? 'delivery' : 'ready'} time:{' '}
-        <span className="font-medium">{getEstimatedWaitTime(order.orderType, order.createdAt)}</span>
-      </p>
+      {order.scheduledFor ? (
+        <p className="text-brand-ink/70 mb-6">
+          <span className="font-medium">Pre-order:</span> we open at {formatTime(order.scheduledFor)} —{' '}
+          {order.orderType === 'DELIVERY'
+            ? `we'll deliver it soon after we open.`
+            : `ready to collect from ${formatTime(order.scheduledFor)}.`}
+        </p>
+      ) : (
+        <p className="text-brand-ink/70 mb-6">
+          Estimated {order.orderType === 'DELIVERY' ? 'delivery' : 'ready'} time:{' '}
+          <span className="font-medium">{getEstimatedWaitTime(order.orderType, order.createdAt)}</span>
+        </p>
+      )}
 
       <div className="bg-white rounded-xl shadow-sm border border-black/5 p-5 text-left">
         <ul className="divide-y divide-black/5">

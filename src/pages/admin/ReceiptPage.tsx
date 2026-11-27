@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import type { FreeDrinkChoice, Order, OrderType, PaymentMethod } from '../../types';
+import { formatTime } from '../../lib/storeStatus';
 
 const FREE_DRINK_LABELS_ZH: Record<FreeDrinkChoice, string> = {
   COKE: '可乐',
@@ -92,6 +93,9 @@ export default function ReceiptPage() {
           <hr />
           <p>Order #{order.id} &middot; {createdAt}</p>
           <p>CUSTOMER COPY 客户收据</p>
+          {order.scheduledFor && (
+            <p className="font-bold text-xl">PRE-ORDER for {formatTime(order.scheduledFor)}</p>
+          )}
           <hr />
           <p className="font-bold">Name: {order.customerName}</p>
           <p className="font-bold">Phone: {order.customerPhone}</p>
@@ -177,6 +181,9 @@ export default function ReceiptPage() {
           <p className="text-center font-bold text-xl">金冠外卖 厨房单</p>
           <hr />
           <p>单号 #{order.id} &middot; {createdAt}</p>
+          {order.scheduledFor && (
+            <p className="font-bold text-xl">预订单 {formatTime(order.scheduledFor)}</p>
+          )}
           <hr />
           <p>客户: {order.customerName}</p>
           <p>电话: {order.customerPhone}</p>

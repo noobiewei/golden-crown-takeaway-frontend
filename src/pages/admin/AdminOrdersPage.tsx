@@ -4,6 +4,16 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { playNewOrderChime } from '../../lib/notificationSound';
 import { enablePushNotifications } from '../../lib/pushNotifications';
 import { FREE_DRINK_LABELS, type Order, type OrderStatus } from '../../types';
+import { formatTime } from '../../lib/storeStatus';
+import StoreControls from '../../components/StoreControls';
+import {
+  PRESETS,
+  describeRange,
+  isSameRange,
+  rangeIncludesToday,
+  todayRange,
+  type DateRange,
+} from '../../lib/dateRange';
 
 const STATUS_STYLES: Record<OrderStatus, string> = {
   PENDING: 'bg-amber-100 text-amber-700',
@@ -14,10 +24,25 @@ const STATUS_STYLES: Record<OrderStatus, string> = {
 const BASE_TITLE = 'Golden Crown Admin — Orders';
 const POLL_INTERVAL_MS = 15_000;
 
+async function fetchOrders(range: DateRange): Promise<Order[]> {
+  const params = new URLSearchParams({ from: range.from, to: range.to });
+  const response = await fetch(`/api/admin/orders?${params}`, { credentials: 'include' });
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  return response.json();
+}
+
+function formatMoney(amount: number): string {
+  return `£${amount.toFixed(2)}`;
+}
+
 export default function AdminOrdersPage() {
   const { username, logout } = useAdminAuth();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [range, setRange] = useState<DateRange>(todayRange);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  // New orders that arrived today while a different date range is on screen.
+  const [unseenTodayCount, setUnseenTodayCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [newOrderIds, setNewOrderIds] = useState<Set<number>>(new Set());
   const [pushStatus, setPushStatus] = useState<'unknown' | 'off' | 'enabling' | 'on' | 'error'>('unknown');
@@ -25,13 +50,18 @@ export default function AdminOrdersPage() {
 
   // null until the very first successful fetch — lets us tell "first load"
   // apart from "a real poll", so we don't treat every order as new on open.
+  // Always tracks *today's* orders, whatever range is on screen, so the
+  // new-order chime keeps working while looking back at older dates.
   const knownOrderIds = useRef<Set<number> | null>(null);
+  // Ignores responses from an older request if the range changed meanwhile.
+  const latestRequest = useRef(0);
 
   useEffect(() => {
     loadOrders();
     const interval = setInterval(loadOrders, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range.from, range.to]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -67,36 +97,57 @@ export default function AdminOrdersPage() {
     return () => document.removeEventListener('visibilitychange', clearBadgeOnFocus);
   }, []);
 
-  function loadOrders() {
-    fetch('/api/admin/orders', { credentials: 'include' })
-      .then((response) => {
-        if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-        return response.json();
-      })
-      .then((data: Order[]) => {
-        const currentIds = new Set(data.map((o) => o.id));
+  async function loadOrders() {
+    const requestId = ++latestRequest.current;
+    const viewingToday = isSameRange(range, todayRange());
+    try {
+      const [shown, todays] = await Promise.all([
+        fetchOrders(range),
+        viewingToday ? null : fetchOrders(todayRange()),
+      ]);
+      if (requestId !== latestRequest.current) return;
 
-        if (knownOrderIds.current) {
-          const freshlyArrived = data.filter((o) => !knownOrderIds.current!.has(o.id));
-          if (freshlyArrived.length > 0) {
-            playNewOrderChime();
-            document.title = `🔔 (${freshlyArrived.length}) New Order${freshlyArrived.length > 1 ? 's' : ''} — ${BASE_TITLE}`;
-            setNewOrderIds((current) => {
-              const next = new Set(current);
-              freshlyArrived.forEach((o) => next.add(o.id));
-              return next;
-            });
+      const todaysOrders = todays ?? shown;
+      const currentIds = new Set(todaysOrders.map((o) => o.id));
+
+      if (knownOrderIds.current) {
+        const freshlyArrived = todaysOrders.filter((o) => !knownOrderIds.current!.has(o.id));
+        if (freshlyArrived.length > 0) {
+          playNewOrderChime();
+          document.title = `🔔 (${freshlyArrived.length}) New Order${freshlyArrived.length > 1 ? 's' : ''} — ${BASE_TITLE}`;
+          setNewOrderIds((current) => {
+            const next = new Set(current);
+            freshlyArrived.forEach((o) => next.add(o.id));
+            return next;
+          });
+          if (!rangeIncludesToday(range)) {
+            setUnseenTodayCount((count) => count + freshlyArrived.length);
           }
         }
+      }
 
-        knownOrderIds.current = currentIds;
-        setOrders(data);
+      knownOrderIds.current = currentIds;
+      setOrders(shown);
+      setError(null);
+    } catch (err) {
+      if (requestId !== latestRequest.current) return;
+      setError(err instanceof Error ? err.message : 'Something went wrong');
+    } finally {
+      if (requestId === latestRequest.current) {
         setLoading(false);
-      })
-      .catch((err: Error) => {
-        setError(err.message);
-        setLoading(false);
-      });
+        setRefreshing(false);
+      }
+    }
+  }
+
+  function changeRange(next: DateRange) {
+    if (!next.from || !next.to) return;
+    // Keep the range the right way round if someone picks dates backwards.
+    const ordered = next.from <= next.to ? next : { from: next.to, to: next.from };
+    if (isSameRange(ordered, range)) return;
+    setRefreshing(true);
+    setRange(ordered);
+    if (rangeIncludesToday(ordered)) setUnseenTodayCount(0);
   }
 
   async function updateStatus(orderId: number, status: OrderStatus) {
@@ -119,7 +170,15 @@ export default function AdminOrdersPage() {
   }
 
   if (loading) return <p className="text-center text-brand-ink/60 py-20">Loading orders...</p>;
-  if (error) return <p className="text-center text-red-600 py-20">Error loading orders: {error}</p>;
+
+  // Cancelled orders are listed but don't count towards the takings.
+  const counted = orders.filter((o) => o.status !== 'CANCELLED');
+  const cancelledCount = orders.length - counted.length;
+  const sum = (list: Order[]) => list.reduce((total, o) => total + o.totalPrice, 0);
+  const totalTakings = sum(counted);
+  const cardTakings = sum(counted.filter((o) => o.paymentMethod === 'CARD'));
+  const cashTakings = sum(counted.filter((o) => o.paymentMethod === 'CASH'));
+  const deliveryCount = counted.filter((o) => o.orderType === 'DELIVERY').length;
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -141,7 +200,7 @@ export default function AdminOrdersPage() {
               Notifications unavailable
             </span>
           )}
-          <button onClick={loadOrders} className="text-brand-green font-medium hover:underline">
+          <button onClick={() => loadOrders()} className="text-brand-green font-medium hover:underline">
             Refresh
           </button>
           <Link to="/admin/menu" className="text-brand-green font-medium hover:underline">
@@ -154,8 +213,99 @@ export default function AdminOrdersPage() {
         </div>
       </div>
 
+      <StoreControls />
+
+      {/* Date filter */}
+      <div className="bg-white rounded-xl shadow-sm border border-black/5 p-4 mb-4">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          {PRESETS.map((preset) => {
+            const presetRange = preset.range();
+            const active = isSameRange(presetRange, range);
+            return (
+              <button
+                key={preset.label}
+                onClick={() => changeRange(presetRange)}
+                className={`text-sm font-medium rounded-full px-3 py-1.5 transition-colors ${
+                  active ? 'bg-brand-green text-white' : 'bg-brand-cream text-brand-green hover:bg-brand-green/10'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-end gap-3 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="text-brand-ink/60">From</span>
+            <input
+              type="date"
+              value={range.from}
+              onChange={(e) => changeRange({ from: e.target.value, to: range.to })}
+              className="border border-black/15 rounded-lg px-2 py-1.5"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-brand-ink/60">To</span>
+            <input
+              type="date"
+              value={range.to}
+              onChange={(e) => changeRange({ from: range.from, to: e.target.value })}
+              className="border border-black/15 rounded-lg px-2 py-1.5"
+            />
+          </label>
+          {refreshing && <span className="text-brand-ink/50 pb-2">Loading…</span>}
+        </div>
+      </div>
+
+      {unseenTodayCount > 0 && (
+        <button
+          onClick={() => changeRange(todayRange())}
+          className="w-full mb-4 bg-brand-gold text-brand-ink font-semibold rounded-xl px-4 py-3 text-left"
+        >
+          🔔 {unseenTodayCount} new order{unseenTodayCount > 1 ? 's' : ''} today — tap to view today's orders
+        </button>
+      )}
+
+      {error && <p className="text-red-600 text-sm mb-4">Couldn't refresh orders: {error}</p>}
+
+      {/* Totals for the selected period */}
+      <div className="bg-brand-green text-white rounded-xl shadow-sm p-5 mb-6">
+        <p className="text-sm text-white/80">{describeRange(range)}</p>
+        <div className="flex flex-wrap items-end justify-between gap-4 mt-1">
+          <div>
+            <p className="text-sm text-white/80">Total takings</p>
+            <p className="font-display text-4xl font-bold">{formatMoney(totalTakings)}</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 text-sm">
+            <div>
+              <p className="text-white/70">Orders</p>
+              <p className="font-semibold text-lg">{counted.length}</p>
+            </div>
+            <div>
+              <p className="text-white/70">Card</p>
+              <p className="font-semibold text-lg">{formatMoney(cardTakings)}</p>
+            </div>
+            <div>
+              <p className="text-white/70">Cash</p>
+              <p className="font-semibold text-lg">{formatMoney(cashTakings)}</p>
+            </div>
+            <div>
+              <p className="text-white/70">Delivery / Pickup</p>
+              <p className="font-semibold text-lg">
+                {deliveryCount} / {counted.length - deliveryCount}
+              </p>
+            </div>
+          </div>
+        </div>
+        {cancelledCount > 0 && (
+          <p className="text-xs text-white/70 mt-3">
+            {cancelledCount} cancelled order{cancelledCount > 1 ? 's' : ''} not included in the total.
+          </p>
+        )}
+      </div>
+
       {orders.length === 0 ? (
-        <p className="text-brand-ink/60">No orders yet.</p>
+        <p className="text-brand-ink/60">No orders for this period.</p>
       ) : (
         <div className="space-y-4">
           {orders.map((order) => (
@@ -172,6 +322,11 @@ export default function AdminOrdersPage() {
                     {newOrderIds.has(order.id) && (
                       <span className="text-xs font-bold text-brand-ink bg-brand-gold rounded-full px-2 py-0.5">
                         NEW
+                      </span>
+                    )}
+                    {order.scheduledFor && (
+                      <span className="text-xs font-bold text-white bg-purple-600 rounded-full px-2 py-0.5">
+                        PRE-ORDER · {formatTime(order.scheduledFor)}
                       </span>
                     )}
                     {order.paymentMethod === 'CASH' ? (

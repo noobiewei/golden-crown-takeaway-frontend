@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { estimateDeliveryFee } from '../lib/deliveryFee';
+import { canOrder, formatTime, useStoreStatus } from '../lib/storeStatus';
 import { FREE_DRINK_LABELS, type FreeDrinkChoice, type PaymentMethod } from '../types';
 
 const FREE_DRINK_THRESHOLD = 55;
@@ -33,6 +34,9 @@ export default function CheckoutPage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const storeStatus = useStoreStatus();
+  const ordersClosed = storeStatus !== null && !canOrder(storeStatus);
+  const preOrderTime = storeStatus?.preOrderOpensAt ? formatTime(storeStatus.preOrderOpensAt) : null;
 
   if (lines.length === 0) {
     return <p className="text-center text-brand-ink/60 py-20">Your cart is empty — add something from the menu first.</p>;
@@ -286,12 +290,33 @@ export default function CheckoutPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {ordersClosed && storeStatus && (
+          <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800">
+            <p className="font-semibold">
+              {storeStatus.paused ? "We're not taking online orders right now." : "Sorry, we're closed right now."}
+            </p>
+            <p>{storeStatus.label}. You're welcome to give us a call on (01923) 237483.</p>
+          </div>
+        )}
+
+        {preOrderTime && (
+          <div className="rounded-xl bg-brand-gold/15 border border-brand-gold/40 px-4 py-3 text-sm text-brand-ink">
+            <p className="font-semibold">This is a pre-order.</p>
+            <p>
+              We open at {preOrderTime} — your order will be{' '}
+              {form.orderType === 'DELIVERY' ? 'delivered after' : 'ready to collect from'} {preOrderTime}.
+            </p>
+          </div>
+        )}
+
         <button
           type="submit"
-          disabled={submitting || belowDeliveryMinimum}
+          disabled={submitting || belowDeliveryMinimum || ordersClosed}
           className="w-full bg-brand-green text-white font-medium py-2.5 rounded-full hover:bg-brand-green-dark transition-colors disabled:opacity-50"
         >
-          {submitting ? 'Placing order...' : `Place Order · £${grandTotal.toFixed(2)}`}
+          {submitting
+            ? 'Placing order...'
+            : `${preOrderTime ? 'Place Pre-order' : 'Place Order'} · £${grandTotal.toFixed(2)}`}
         </button>
       </form>
     </div>
