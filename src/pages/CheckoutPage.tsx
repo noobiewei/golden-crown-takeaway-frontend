@@ -5,7 +5,7 @@ import { estimateDeliveryFee } from '../lib/deliveryFee';
 import { canOrder, formatTime, useStoreStatus } from '../lib/storeStatus';
 import { FREE_DRINK_LABELS, type FreeDrinkChoice, type PaymentMethod } from '../types';
 
-const FREE_DRINK_THRESHOLD = 55;
+const FREE_DRINK_THRESHOLD = 60;
 
 interface FormState {
   customerName: string;

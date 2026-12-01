@@ -36,7 +36,7 @@ export default function ContactPage() {
             <li>£15 minimum order for delivery</li>
             <li>£1.30 delivery charge for most areas</li>
             <li>£3.00 delivery charge for some further-away postcodes</li>
-            <li>Free prawn crackers or a bottle of soft drink for orders over £55</li>
+            <li>Free prawn crackers or a bottle of soft drink for orders over £60</li>
           </ul>
         </div>
       </div>

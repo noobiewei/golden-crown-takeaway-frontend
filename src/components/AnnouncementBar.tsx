@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 
 const MESSAGES = [
-  '🎁 Free bottle of soft drink & a bag of prawn crackers on orders over £55',
+  '🎁 Free bottle of soft drink & a bag of prawn crackers on orders over £60',
   '🥡 Freshly made to order — Peking, Szechuan & Cantonese',
 ];
 
