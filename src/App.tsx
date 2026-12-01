@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Link, Outlet } from 'react-router-dom';
 import { CartProvider, useCart } from './context/CartContext';
 import { AdminAuthProvider } from './context/AdminAuthContext';
@@ -20,6 +21,20 @@ import './App.css';
 
 function Header() {
   const { totalItems } = useCart();
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Publish the header's height as a CSS variable so things pinned below it
+  // (e.g. the menu search bar) sit exactly underneath on every screen size.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const update = () =>
+      document.documentElement.style.setProperty('--header-h', `${header.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
 
   const navLinkClasses = ({ isActive }: { isActive: boolean }) =>
     `px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-medium transition-colors ${
@@ -29,7 +44,7 @@ function Header() {
     }`;
 
   return (
-    <header className="sticky top-0 z-10 bg-brand-green shadow-md">
+    <header ref={headerRef} className="sticky top-0 z-20 bg-brand-green shadow-md">
       <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4">
         <NavLink
           to="/"
