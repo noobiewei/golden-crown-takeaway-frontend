@@ -1,9 +1,10 @@
 import type { OrderType } from '../types';
-import { CHRISTMAS_EVE_TIMES, isChristmasEve } from './specialDays';
+import { busyNightWaitTime, getBusyNight } from './specialDays';
 
 // Sunday-Thursday = normal timing, Friday-Saturday = busier timing.
 export function getEstimatedWaitTime(orderType: OrderType, createdAt: string): string {
-  if (isChristmasEve(new Date(createdAt))) return CHRISTMAS_EVE_TIMES[orderType];
+  const busyNight = getBusyNight(new Date(createdAt));
+  if (busyNight) return busyNightWaitTime(orderType, busyNight);
   const day = new Date(createdAt).getDay(); // 0 = Sunday, 6 = Saturday
   const isBusyDay = day === 5 || day === 6;
 
